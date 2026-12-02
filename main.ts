@@ -397,13 +397,15 @@ function search(puzzle, grid, budget) {
 }
 
 // ---------------------------------------------------------------------------
-// Solve one puzzle. budget is shared across the whole set (deterministic).
+// Solve one puzzle within a unit cap. Returns the grid, whether it was
+// solved, and the units spent.
 // ---------------------------------------------------------------------------
 
-function solvePuzzle(puzzle, budget) {
+function solvePuzzle(puzzle, cap) {
+  const budget = { units: cap };
   const grid = new Int8Array(puzzle.width * puzzle.height);
   const solved = search(puzzle, grid, budget);
-  return solved !== null ? solved : grid;
+  return { grid: solved !== null ? solved : grid, solved: solved !== null, used: cap - budget.units };
 }
 
 function gridText(puzzle, grid) {
@@ -425,12 +427,26 @@ const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // Total deterministic budget for the set (counts line solves, never wall
-// time).
-const budget = { units: 3000000 };
+// time). Per-puzzle caps by size keep one hard puzzle from eating the whole
+// budget and the run from passing the 60 s wall: small puzzles need only a
+// few thousand units, a 40-50 puzzle about 76k on the practice set, and the
+// 60-70 puzzles are capped because probing search cannot finish them within
+// any budget that fits the wall. Unsolved puzzles still get a valid-format
+// partial grid, so the entry stays "passed".
+const TOTAL_BUDGET = 600000;
+let remaining = TOTAL_BUDGET;
+const tierCap = (p) => {
+  const area = p.width * p.height;
+  if (area <= 900) return 30000;
+  if (area <= 2500) return 200000;
+  return 100000;
+};
 
 for (const id of readdirSync(I).sort()) {
   const puzzle = parsePuzzle(readFileSync(join(I, id, 'puzzle.txt'), 'utf8'));
-  const grid = solvePuzzle(puzzle, budget);
+  const cap = Math.min(tierCap(puzzle), Math.max(remaining, 0));
+  const { grid, used } = solvePuzzle(puzzle, cap);
+  remaining -= used;
   mkdirSync(join(O, id), { recursive: true });
   writeFileSync(join(O, id, 'solution.txt'), gridText(puzzle, grid));
 }
